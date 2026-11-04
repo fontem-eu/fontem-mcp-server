@@ -7,10 +7,11 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import http from 'node:http'
 
 import { startHttp } from '../src/http-transport.js'
 
-/** Minimal stand-in — startHttp only ever calls connect(). */
+/** Minimal stand-in: these tests stop at auth, so it is never connected. */
 function fakeServer() {
   const connected = []
   return { connected, connect: async (t) => connected.push(t) }
@@ -18,7 +19,7 @@ function fakeServer() {
 
 async function withServer(fn) {
   process.env.MCP_HTTP_PORT = '0'
-  const srv = await startHttp(fakeServer())
+  const srv = await startHttp(fakeServer)
   const { port } = srv.address()
   try {
     await fn(`http://127.0.0.1:${port}`)
@@ -63,6 +64,34 @@ test('a bad token is refused too', async () => {
     // failure direction must be "deny" rather than "allow".
     assert.equal(res.status, 401)
   })
+})
+
+test('a request that fails is answered, and does not take the process down', async () => {
+  // An unhandled rejection here would end this test process, as it ends the
+  // real one, and with it every other client's session.
+  const community = http.createServer((req, res) => {
+    req.resume()
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end('{"user_id":"alice"}')
+    })
+  })
+  await new Promise((r) => community.listen(0, '127.0.0.1', r))
+  process.env.COMMUNITY_API_URL = `http://127.0.0.1:${community.address().port}`
+  process.env.MCP_HTTP_PORT = '0'
+  const srv = await startHttp(() => { throw new Error('boom') })
+  try {
+    const res = await fetch(`http://127.0.0.1:${srv.address().port}/mcp`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer good' },
+    })
+    assert.equal(res.status, 500)
+    assert.deepEqual(await res.json(), { error: 'internal_error' })
+  } finally {
+    delete process.env.COMMUNITY_API_URL
+    await new Promise((r) => srv.close(r))
+    await new Promise((r) => community.close(r))
+  }
 })
 
 test('unknown paths 404 rather than falling through to the tool endpoint', async () => {

@@ -13,13 +13,11 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-// Source-read rather than import: `src/index.js` calls
-// `await server.connect(transport)` at top-level, which starts the
-// MCP stdio server and never returns. Importing the module would hang
-// the test process. Parsing the URL default out of the source string
-// pins the same contract without needing to execute the server.
+// Source-read: the default is a module constant, read once at import, so
+// the source is the only place to see it regardless of what the test
+// process has in its environment.
 const SRC = readFileSync(
-  new URL('../src/index.js', import.meta.url),
+  new URL('../src/server.js', import.meta.url),
   'utf-8',
 )
 
