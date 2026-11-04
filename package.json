@@ -1,7 +1,7 @@
 {
   "name": "fontem-mcp-server",
   "version": "1.0.0",
-  "description": "MCP server for the GMR EU Knowledge Graph \u2014 gives LLMs access to company, procurement, lobbying, and graph data",
+  "description": "MCP server for the GMR EU Knowledge Graph — gives LLMs access to company, procurement, lobbying, and graph data",
   "type": "module",
   "main": "src/index.js",
   "bin": {
@@ -23,6 +23,8 @@
     "brace-expansion@2": "5.0.8",
     "brace-expansion@5": "5.0.8",
     "proxy-addr": "^2.0.8",
-    "qs": "^6.16.0"
+    "qs": "^6.16.0",
+    "body-parser": "^2.4.0",
+    "zod": "^4.6.6"
   }
 }

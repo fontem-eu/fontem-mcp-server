@@ -22,8 +22,13 @@ import http from 'node:http'
 
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 
-const PORT = Number(process.env.MCP_HTTP_PORT || 8091)
 const PATH = process.env.MCP_HTTP_PATH || '/mcp'
+
+// Each open session holds a whole McpServer in memory, and any signed-in
+// user can open as many as they like. At the cap the least recently used
+// one is closed; its client gets a 404 and, as the protocol requires,
+// initialises again. No token can use this to lock anyone else out.
+const DEFAULT_MAX_SESSIONS = 200
 
 /**
  * Verify a Fontem token and resolve it to a user.
@@ -63,14 +68,54 @@ function unauthorized(res, detail) {
   res.end(JSON.stringify({ error: 'unauthorized', detail }))
 }
 
-export async function startHttp(server) {
+function sessionNotFound(res) {
+  res.writeHead(404, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({
+    jsonrpc: '2.0',
+    error: { code: -32001, message: 'Session not found' },
+    id: null,
+  }))
+}
+
+/**
+ * Serve MCP over HTTP.
+ *
+ * Takes a factory rather than a server because a server holds exactly one
+ * transport: connecting a second one throws "Already connected", so every
+ * session needs its own.
+ */
+export async function startHttp(createMcpServer) {
   const apiBase = (process.env.COMMUNITY_API_URL || 'http://fontem-community-api').replace(/\/$/, '')
+  const port = Number(process.env.MCP_HTTP_PORT || 8091)
+  const maxSessions = Number(process.env.MCP_MAX_SESSIONS || DEFAULT_MAX_SESSIONS)
 
-  // Sessions are per-connection. The transport keeps its own id; we hold
-  // the map so a reconnecting client resumes rather than re-initialising.
-  const transports = new Map()
+  // Session id → { transport, userId }. In memory, so this server runs as
+  // one replica. A Map iterates in insertion order and every use re-inserts,
+  // so the first entry is always the least recently used.
+  const sessions = new Map()
 
-  const httpServer = http.createServer(async (req, res) => {
+  async function openSession(req, res, userId) {
+    const server = createMcpServer()
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: async (id) => {
+        sessions.set(id, { transport, userId })
+        if (sessions.size > maxSessions) {
+          await sessions.values().next().value.transport.close()
+        }
+      },
+    })
+    transport.onclose = () => {
+      if (transport.sessionId) sessions.delete(transport.sessionId)
+    }
+    await server.connect(transport)
+    await transport.handleRequest(req, res)
+    // Anything but an initialize has been answered 400 by now, and nothing
+    // can ever reach this server again.
+    if (!transport.sessionId) await server.close()
+  }
+
+  async function route(req, res) {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
 
     if (url.pathname === '/healthz') {
@@ -94,25 +139,41 @@ export async function startHttp(server) {
     }
 
     const sessionId = req.headers['mcp-session-id']
-    let transport = sessionId ? transports.get(sessionId) : undefined
-
-    if (!transport) {
-      transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => randomUUID(),
-        onsessioninitialized: (id) => transports.set(id, transport),
-      })
-      transport.onclose = () => {
-        if (transport.sessionId) transports.delete(transport.sessionId)
-      }
-      await server.connect(transport)
+    if (!sessionId) {
+      await openSession(req, res, user.user_id)
+      return
     }
 
-    await transport.handleRequest(req, res)
+    // A session from before a restart, and someone else's session, get the
+    // same answer: start a new one. The second must not reveal that the id
+    // exists, and a stream on it would carry the other user's responses.
+    const session = sessions.get(sessionId)
+    if (session?.userId !== user.user_id) {
+      sessionNotFound(res)
+      return
+    }
+    sessions.delete(sessionId)
+    sessions.set(sessionId, session)
+    await session.transport.handleRequest(req, res)
+  }
+
+  const httpServer = http.createServer((req, res) => {
+    // A rejection out of a request listener is an unhandled rejection, which
+    // ends the process and every other client's session with it.
+    route(req, res).catch((err) => {
+      process.stderr.write(`fontem mcp: request failed: ${err.stack || err}\n`)
+      if (res.headersSent) {
+        res.destroy()
+        return
+      }
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: 'internal_error' }))
+    })
   })
 
-  await new Promise((resolve) => httpServer.listen(PORT, '0.0.0.0', resolve))
+  await new Promise((resolve) => httpServer.listen(port, '0.0.0.0', resolve))
   // stderr on purpose: stdout is the stdio transport's channel, and
   // writing to it corrupts the protocol for the other mode.
-  process.stderr.write(`fontem mcp: streamable-http on :${PORT}${PATH}\n`)
+  process.stderr.write(`fontem mcp: streamable-http on :${httpServer.address().port}${PATH}\n`)
   return httpServer
 }
