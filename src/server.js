@@ -85,7 +85,7 @@ export function createMcpServer() {
 ## Node Types
 - **Company** (gmr_id) — 3.4M entities from GLEIF, EDGAR, ESEF. Properties: name, country, lei, vat, active
 - **Authority** (authority_id) — public procurement authorities. Properties: name, country
-- **Contract** (contract_key) — public procurement contracts from TED (EU awards, ted_notice_id) and from Portugal's BASE register (source 'base-pt', every Portuguese public contract). Properties: title, value_eur, cpv, publication_date, source. A BASE contract that duplicates a TED one carries covered = true and a COVERED_BY edge: count contracts with is_current = true AND NOT coalesce(covered, false)
+- **Contract** (contract_key) — public procurement contracts from TED (EU awards, ted_notice_id) and from Portugal's BASE register (source 'base-pt', every Portuguese public contract). Properties: title, value_eur, cpv, publication_date, source. A BASE contract that duplicates a TED one carries covered = true and a COVERED_BY edge: count contracts with is_current = true AND NOT coalesce(covered, false). Where the register states the price, the site shows the register's: the TED contract carries it as register_value_eur (signed) and register_current_value (after modifications), so sum coalesce(register_current_value, current_value, value_eur)
 - **Person** (person_id) — company directors/officers. Properties: name, first_name, birth_year, nationality
 - **Listing** (ticker) — stock exchange tickers. Properties: ticker, exchange, currency, active
 - **FinancialYear** — annual financials. Properties: year, revenue, net_income, total_assets, equity
