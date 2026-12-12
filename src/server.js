@@ -85,7 +85,7 @@ export function createMcpServer() {
 ## Node Types
 - **Company** (gmr_id) — 3.4M entities from GLEIF, EDGAR, ESEF. Properties: name, country, lei, vat, active
 - **Authority** (authority_id) — public procurement authorities. Properties: name, country
-- **Contract** (contract_key) — public procurement contracts from TED (EU awards, ted_notice_id) and from Portugal's BASE register (source 'base-pt', every Portuguese public contract). Properties: title, value_eur, cpv, publication_date, source. A BASE contract that duplicates a TED one carries covered = true and a COVERED_BY edge: count contracts with is_current = true AND NOT coalesce(covered, false). Where the register states the price, the site shows the register's: the TED contract carries it as register_value_eur (signed) and register_current_value (after modifications), so sum coalesce(register_current_value, current_value, value_eur)
+- **Contract** (contract_key) — public procurement contracts from TED (EU awards, ted_notice_id) and from two national registers: Portugal's BASE (source 'base-pt', every Portuguese public contract since 2012) and France's DECP (source 'decp-fr', French contracts above 40,000 EUR since 2018). Properties: title, value_eur, cpv, publication_date, source, is_framework. A DECP framework's amount is its ceiling, not what was bought. A register contract that duplicates a TED one carries covered = true and a COVERED_BY edge: count contracts with is_current = true AND NOT coalesce(covered, false). Where the register states the price, the site shows the register's: the TED contract carries it as register_value_eur (signed) and register_current_value (after modifications), so sum coalesce(register_current_value, current_value, value_eur)
 - **Person** (person_id) — company directors/officers. Properties: name, first_name, birth_year, nationality
 - **Listing** (ticker) — stock exchange tickers. Properties: ticker, exchange, currency, active
 - **FinancialYear** — annual financials. Properties: year, revenue, net_income, total_assets, equity
@@ -97,7 +97,7 @@ export function createMcpServer() {
 - SUBSIDIARY_OF — Company → Company (corporate group)
 - AWARDED — Authority → Contract
 - AWARDED_TO — Contract → Company
-- COVERED_BY — Contract (BASE) → Contract (TED): the same contract published in both
+- COVERED_BY — Contract (BASE or DECP) → Contract (TED): the same contract published in both
 - DIRECTS — Person → Company (role, current)
 - LISTED_AS — Company → Listing
 - REPORTED — Company → FinancialYear
@@ -108,7 +108,7 @@ export function createMcpServer() {
 - Company: UUID (e.g., "ef69a162-e55c-5d6b-a497-f6436c4e050c")
 - Authority: prefixed string (e.g., "ORG-0001234-FRA")
 - Lobbyist: TR ID (e.g., "12345678-90")
-- Contract: TED procedure UUID, or "base-pt:<BASE contract id>"
+- Contract: TED procedure UUID, "base-pt:<BASE contract id>" or "decp-fr:<DECP id>"
 `,
       }],
     }),
@@ -141,6 +141,7 @@ discrepancy unless asked.
 - **GLEIF**: 3.4M company entities with LEI, parent-subsidiary relationships
 - **TED**: EU public procurement contracts (€140K+ services, €5.4M+ works)
 - **BASE (Portugal)**: every Portuguese public contract since 2012, linked to its TED twin when it has one
+- **DECP (France)**: 1.6M contracts of French public buyers above 40,000 EUR since 2018, linked to their TED twin when they have one
 - **EDGAR/ESEF**: Financial statements for US and EU listed companies
 - **EU Transparency Register**: 17K lobbyist organizations with EP access passes and spending
 - **French RNE**: Company directors and officers
