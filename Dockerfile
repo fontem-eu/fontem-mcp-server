@@ -10,7 +10,7 @@
 # writable PVC-backed location on first boot, then execs the proxy. Subsequent
 # token refreshes persist in the PVC and survive pod restarts.
 
-FROM node:24-slim
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 COPY void42-ca.crt /usr/local/share/ca-certificates/void42-ca.crt
 
